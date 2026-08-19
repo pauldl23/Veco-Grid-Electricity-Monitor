@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VECO AI Grid Monitor</title>
+    <link rel="stylesheet" href="index.css">
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>VECO AI Grid Monitor</h1>
+            <div class="subtitle">Real-time alerts powered by Machine Learning Anomaly Detection</div>
+        </header>
+
+        <h3>AI Forecast for Tomorrow</h3>
+        <div class="panel">
+            <div id="forecast-data" class="loading">Loading forecast data...</div>
+        </div>
+
+        <h3>Recent Voltage Scans</h3>
+        <div class="panel" style="background: transparent; border: none; box-shadow: none; padding: 0;">
+            <div id="anomaly-data" class="loading">Initializing scan feeds...</div>
+        </div>
+    </div>
+
+    <script>
+        // Fetch Forecast Data
+        fetch('/api/forecast')
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('forecast-data').innerHTML = `
+                    <div class="forecast-grid">
+                        <div class="forecast-stat">
+                            <span class="stat-label">Predicted Peak Load</span>
+                            <span class="stat-value">${data.predicted_peak_kw} kW</span>
+                        </div>
+                        <div class="forecast-stat">
+                            <span class="stat-label">AI Confidence</span>
+                            <span class="stat-value" style="color: #6ee7b7;">${data.confidence}</span>
+                        </div>
+                        <div class="forecast-stat" style="grid-column: 1 / -1; margin-top: 10px;">
+                            <span class="stat-label">System Recommendation</span>
+                            <span class="stat-action">${data.recommended_action}</span>
+                        </div>
+                    </div>
+                `;
+            })
+            .catch(error => {
+                document.getElementById('forecast-data').innerHTML = `<div style="color: #ef4444;">Error loading forecast. Is the server running?</div>`;
+            });
+
+        // Fetch Anomaly Data
+        fetch('/api/anomalies')
+            .then(response => response.json())
+            .then(data => {
+                let html = '<div class="anomalies-list">';
+                data.forEach(scan => {
+                    let isCritical = scan.status === 'Critical';
+                    let cardClass = isCritical ? 'alert-card critical' : 'alert-card normal';
+                    
+                    html += `
+                        <div class="${cardClass}">
+                            <div class="alert-header">
+                                <span class="alert-location">${scan.location}</span>
+                                <span class="status-badge">${scan.status}</span>
+                            </div>
+                            <div class="alert-detail">
+                                <span class="detail-label">Time Scan</span>
+                                <span>${scan.timestamp}</span>
+                            </div>
+                            <div class="alert-detail">
+                                <span class="detail-label">Voltage reading</span>
+                                <span><strong style="color: #fff;">${scan.voltage}V</strong></span>
+                            </div>
+                            <div class="alert-detail">
+                                <span class="detail-label">AI Anomaly Score</span>
+                                <span>${scan.anomaly_score}</span>
+                            </div>
+                        </div>
+                    `;
+                });
+                html += '</div>';
+                document.getElementById('anomaly-data').innerHTML = html;
+            })
+            .catch(error => {
+                document.getElementById('anomaly-data').innerHTML = `<div style="color: #ef4444;">Error loading grid scans. Is the server running?</div>`;
+            });
+    </script>
+</body>
+</html>
