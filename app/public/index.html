@@ -3,90 +3,325 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VECO AI Grid Monitor</title>
+    <title>VECO Enterprise AI Grid Monitor</title>
     <link rel="stylesheet" href="index.css">
+    
+    <!-- Phase 1: Socket.io Client for Real-Time WebSockets -->
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    
+    <!-- Phase 2: Apache ECharts for Dynamic Data Visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 </head>
 <body>
 
     <div class="container">
-        <header>
-            <h1>VECO AI Grid Monitor</h1>
-            <div class="subtitle">Real-time alerts powered by Machine Learning Anomaly Detection</div>
-        </header>
-
-        <h3>AI Forecast for Tomorrow</h3>
-        <div class="panel">
-            <div id="forecast-data" class="loading">Loading forecast data...</div>
+        <!-- Top Status Bar -->
+        <div class="top-bar">
+            <div class="status-indicator">
+                <span id="socket-pulse" class="pulse-dot connecting"></span>
+                <span id="socket-status">Connecting to Grid Stream...</span>
+            </div>
+            <div class="auth-badge" id="auth-status">
+                <span>🔒 JWT: Authenticating...</span>
+            </div>
         </div>
 
-        <h3>Recent Voltage Scans</h3>
+        <header>
+            <h1>VECO AI Grid Monitor</h1>
+            <div class="subtitle">Enterprise Real-Time Alert System & Predictive Load Analytics</div>
+        </header>
+
+        <!-- Phase 2: Dynamic Load Forecasting with Interactive ECharts -->
+        <div class="section-header">
+            <h3>AI Load Forecast (24-Hour Profile)</h3>
+        </div>
+        <div class="panel">
+            <div id="forecast-header-stats" class="forecast-top-grid">
+                <div class="forecast-stat">
+                    <span class="stat-label">Predicted Peak Load</span>
+                    <span class="stat-value" id="peak-load-val">-- kW</span>
+                </div>
+                <div class="forecast-stat">
+                    <span class="stat-label">AI Confidence Rating</span>
+                    <span class="stat-value" style="color: #6ee7b7;" id="confidence-val">--%</span>
+                </div>
+                <div class="forecast-stat" style="grid-column: 1 / -1;">
+                    <span class="stat-label">Recommended Grid Dispatch Strategy</span>
+                    <span class="stat-action" id="action-val">Loading model recommendations...</span>
+                </div>
+            </div>
+            
+            <!-- ECharts Chart Canvas -->
+            <div id="forecast-chart" class="chart-container"></div>
+        </div>
+
+        <!-- Phase 1: Real-Time Grid Anomalies (WebSocket Feed) -->
+        <div class="section-header">
+            <h3>
+                Substation Voltage Scans
+                <span class="live-tag">LIVE STREAM (5s)</span>
+            </h3>
+        </div>
         <div class="panel" style="background: transparent; border: none; box-shadow: none; padding: 0;">
-            <div id="anomaly-data" class="loading">Initializing scan feeds...</div>
+            <div id="anomaly-data" class="loading">Establishing real-time AI scan feed...</div>
         </div>
     </div>
 
     <script>
-        // Fetch Forecast Data
-        fetch('/api/forecast')
-            .then(response => response.json())
-            .then(data => {
-                document.getElementById('forecast-data').innerHTML = `
-                    <div class="forecast-grid">
-                        <div class="forecast-stat">
-                            <span class="stat-label">Predicted Peak Load</span>
-                            <span class="stat-value">${data.predicted_peak_kw} kW</span>
+        // Global State
+        let authToken = null;
+        let chartInstance = null;
+
+        // -------------------------------------------------------------
+        // Phase 3: Authentication & Protected Forecast Retrieval
+        // -------------------------------------------------------------
+        
+        /**
+         * Obtains JWT Bearer token via /api/login and fetches protected /api/forecast
+         */
+        async function initializeSecurityAndForecast() {
+            const authStatusEl = document.getElementById('auth-status');
+            
+            try {
+                // 1. Authenticate with backend
+                const loginRes = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: 'admin',
+                        password: 'gridpassword123'
+                    })
+                });
+
+                if (!loginRes.ok) throw new Error('Authentication request failed');
+                
+                const loginData = await loginRes.json();
+                authToken = loginData.token;
+                authStatusEl.innerHTML = `<span>🛡️ Authenticated: ${loginData.user.username} (${loginData.user.role})</span>`;
+
+                // 2. Fetch Protected Forecast Endpoint with Bearer JWT
+                const forecastRes = await fetch('/api/forecast', {
+                    headers: {
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+
+                if (!forecastRes.ok) throw new Error(`Protected API error: ${forecastRes.status}`);
+
+                const forecastData = await forecastRes.json();
+                renderForecastData(forecastData);
+
+            } catch (err) {
+                console.error('[Auth/Forecast Error]:', err);
+                authStatusEl.innerHTML = `<span style="color:#fda4af;">⚠️ Auth Failed</span>`;
+                authStatusEl.style.borderColor = 'rgba(244,63,94,0.4)';
+                document.getElementById('action-val').innerText = 'Unable to retrieve forecast: ' + err.message;
+            }
+        }
+
+        // -------------------------------------------------------------
+        // Phase 2: Dynamic Data Visualization (Apache ECharts)
+        // -------------------------------------------------------------
+        
+        /**
+         * Renders the interactive 24-Hour Peak Load Forecast line chart using Apache ECharts
+         */
+        function renderForecastData(data) {
+            document.getElementById('peak-load-val').innerText = `${data.predicted_peak_kw.toLocaleString()} kW`;
+            document.getElementById('confidence-val').innerText = `${data.confidence}`;
+            document.getElementById('action-val').innerText = data.recommended_action;
+
+            const chartDom = document.getElementById('forecast-chart');
+            chartInstance = echarts.init(chartDom);
+
+            const hours = data.hourly_curve.map(item => item.hour);
+            const loadValues = data.hourly_curve.map(item => item.load_kw);
+
+            const option = {
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+                    borderColor: 'rgba(255, 255, 255, 0.15)',
+                    borderWidth: 1,
+                    textStyle: { color: '#f1f5f9' },
+                    formatter: function (params) {
+                        const item = params[0];
+                        const isPeak = item.value === data.predicted_peak_kw;
+                        return `
+                            <div style="font-weight: 700; margin-bottom: 4px; color: #38bdf8;">Time: ${item.name}</div>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #38bdf8;"></span>
+                                <span>Grid Demand: <strong>${item.value.toLocaleString()} kW</strong></span>
+                            </div>
+                            ${isPeak ? '<div style="color: #f43f5e; font-size: 11px; margin-top: 4px; font-weight: 700;">⚠️ PREDICTED PEAK LOAD</div>' : ''}
+                        `;
+                    }
+                },
+                grid: {
+                    left: '2%',
+                    right: '3%',
+                    bottom: '5%',
+                    top: '12%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    boundaryGap: false,
+                    data: hours,
+                    axisLine: { lineStyle: { color: 'rgba(255, 255, 255, 0.2)' } },
+                    axisLabel: { color: '#94a3b8', fontSize: 11 },
+                    splitLine: { show: false }
+                },
+                yAxis: {
+                    type: 'value',
+                    name: 'Demand (kW)',
+                    nameTextStyle: { color: '#94a3b8', padding: [0, 0, 0, 10] },
+                    axisLine: { show: false },
+                    axisLabel: {
+                        color: '#94a3b8',
+                        formatter: '{value} kW'
+                    },
+                    splitLine: {
+                        lineStyle: {
+                            color: 'rgba(255, 255, 255, 0.06)',
+                            type: 'dashed'
+                        }
+                    }
+                },
+                series: [
+                    {
+                        name: 'Grid Load Forecast',
+                        type: 'line',
+                        smooth: 0.35,
+                        showSymbol: true,
+                        symbolSize: 6,
+                        itemStyle: {
+                            color: '#38bdf8'
+                        },
+                        lineStyle: {
+                            width: 3,
+                            color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+                                { offset: 0, color: '#38bdf8' },
+                                { offset: 0.7, color: '#f43f5e' },
+                                { offset: 1, color: '#818cf8' }
+                            ])
+                        },
+                        areaStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: 'rgba(56, 189, 248, 0.45)' },
+                                { offset: 0.6, color: 'rgba(244, 63, 94, 0.15)' },
+                                { offset: 1, color: 'rgba(15, 23, 42, 0.0)' }
+                            ])
+                        },
+                        markPoint: {
+                            data: [
+                                {
+                                    type: 'max',
+                                    name: 'Peak Load',
+                                    symbol: 'pin',
+                                    symbolSize: 48,
+                                    itemStyle: { color: '#f43f5e' },
+                                    label: {
+                                        color: '#fff',
+                                        fontWeight: 'bold',
+                                        formatter: 'PEAK\n3,450'
+                                    }
+                                }
+                            ]
+                        },
+                        markLine: {
+                            silent: true,
+                            symbol: 'none',
+                            data: [
+                                {
+                                    type: 'average',
+                                    name: 'Avg',
+                                    lineStyle: { color: 'rgba(251, 191, 36, 0.6)', type: 'dotted', width: 2 },
+                                    label: { formatter: 'Avg: {c} kW', color: '#fbbf24', position: 'insideEndTop' }
+                                }
+                            ]
+                        },
+                        data: loadValues
+                    }
+                ]
+            };
+
+            chartInstance.setOption(option);
+            window.addEventListener('resize', () => chartInstance.resize());
+        }
+
+        // -------------------------------------------------------------
+        // Phase 1: Real-Time WebSockets (Socket.io Client)
+        // -------------------------------------------------------------
+        
+        /**
+         * Connects to WebSocket server and updates DOM in real-time on every AI scan emit
+         */
+        function initializeWebSocket() {
+            const socket = io();
+            const pulseEl = document.getElementById('socket-pulse');
+            const statusEl = document.getElementById('socket-status');
+
+            socket.on('connect', () => {
+                pulseEl.className = 'pulse-dot';
+                statusEl.innerText = '● Live WebSocket Stream Active';
+                statusEl.style.color = '#6ee7b7';
+            });
+
+            socket.on('disconnect', () => {
+                pulseEl.className = 'pulse-dot error';
+                statusEl.innerText = '⚠️ Stream Disconnected (Retrying...)';
+                statusEl.style.color = '#fda4af';
+            });
+
+            // Listen for 5s real-time anomalies scan event
+            socket.on('anomalies', (scans) => {
+                renderAnomalyCards(scans);
+            });
+        }
+
+        /**
+         * Dynamically renders substation anomaly cards in the DOM without full page refresh
+         */
+        function renderAnomalyCards(scans) {
+            let html = '<div class="anomalies-list">';
+            scans.forEach(scan => {
+                const isCritical = scan.status === 'Critical';
+                const cardClass = isCritical ? 'alert-card critical' : 'alert-card normal';
+                
+                html += `
+                    <div class="${cardClass}">
+                        <div class="alert-header">
+                            <span class="alert-location">${scan.location}</span>
+                            <span class="status-badge">${scan.status}</span>
                         </div>
-                        <div class="forecast-stat">
-                            <span class="stat-label">AI Confidence</span>
-                            <span class="stat-value" style="color: #6ee7b7;">${data.confidence}</span>
+                        <div class="alert-detail">
+                            <span class="detail-label">Scan Timestamp</span>
+                            <span style="font-family: monospace; color: #93c5fd;">${scan.timestamp}</span>
                         </div>
-                        <div class="forecast-stat" style="grid-column: 1 / -1; margin-top: 10px;">
-                            <span class="stat-label">System Recommendation</span>
-                            <span class="stat-action">${data.recommended_action}</span>
+                        <div class="alert-detail">
+                            <span class="detail-label">Voltage Reading</span>
+                            <span><strong style="color: #ffffff; font-size: 1.05rem;">${scan.voltage.toFixed(1)} V</strong></span>
+                        </div>
+                        <div class="alert-detail">
+                            <span class="detail-label">AI Anomaly Score</span>
+                            <span style="font-weight: 700; color: ${isCritical ? '#fda4af' : '#6ee7b7'};">
+                                ${scan.anomaly_score.toFixed(2)}
+                            </span>
                         </div>
                     </div>
                 `;
-            })
-            .catch(error => {
-                document.getElementById('forecast-data').innerHTML = `<div style="color: #ef4444;">Error loading forecast. Is the server running?</div>`;
             });
+            html += '</div>';
+            document.getElementById('anomaly-data').innerHTML = html;
+        }
 
-        // Fetch Anomaly Data
-        fetch('/api/anomalies')
-            .then(response => response.json())
-            .then(data => {
-                let html = '<div class="anomalies-list">';
-                data.forEach(scan => {
-                    let isCritical = scan.status === 'Critical';
-                    let cardClass = isCritical ? 'alert-card critical' : 'alert-card normal';
-                    
-                    html += `
-                        <div class="${cardClass}">
-                            <div class="alert-header">
-                                <span class="alert-location">${scan.location}</span>
-                                <span class="status-badge">${scan.status}</span>
-                            </div>
-                            <div class="alert-detail">
-                                <span class="detail-label">Time Scan</span>
-                                <span>${scan.timestamp}</span>
-                            </div>
-                            <div class="alert-detail">
-                                <span class="detail-label">Voltage reading</span>
-                                <span><strong style="color: #fff;">${scan.voltage}V</strong></span>
-                            </div>
-                            <div class="alert-detail">
-                                <span class="detail-label">AI Anomaly Score</span>
-                                <span>${scan.anomaly_score}</span>
-                            </div>
-                        </div>
-                    `;
-                });
-                html += '</div>';
-                document.getElementById('anomaly-data').innerHTML = html;
-            })
-            .catch(error => {
-                document.getElementById('anomaly-data').innerHTML = `<div style="color: #ef4444;">Error loading grid scans. Is the server running?</div>`;
-            });
+        // Initialize App on DOM Load
+        document.addEventListener('DOMContentLoaded', () => {
+            initializeSecurityAndForecast();
+            initializeWebSocket();
+        });
     </script>
 </body>
 </html>

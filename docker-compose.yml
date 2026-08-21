@@ -1,0 +1,74 @@
+# ==============================================================================
+# Docker Compose: VECO Grid Electricity Monitor Enterprise Stack
+# Orchestrates Node.js Web/API Application and PostgreSQL Database (electricity_db)
+# ==============================================================================
+
+version: '3.8'
+
+services:
+  # ----------------------------------------------------------------------------
+  # PostgreSQL Database Service
+  # ----------------------------------------------------------------------------
+  postgres_db:
+    image: postgres:16-alpine
+    container_name: veco_postgres_db
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: electricity_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgre
+    volumes:
+      # Persistent database storage volume
+      - postgres_data:/var/lib/postgresql/data
+      # Automated schema initialization from SQL scripts upon first startup
+      - ./scripts/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./scripts/sql/bi_views.sql:/docker-entrypoint-initdb.d/02-bi_views.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d electricity_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - grid_network
+
+  # ----------------------------------------------------------------------------
+  # Node.js Grid Monitor Web & WebSocket Server
+  # ----------------------------------------------------------------------------
+  grid_monitor_app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    container_name: veco_grid_monitor_app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      JWT_SECRET: veco-enterprise-jwt-grid-secret-2026
+      # Database connection configurations for backend persistence
+      PGHOST: postgres_db
+      PGPORT: 5432
+      PGDATABASE: electricity_db
+      PGUSER: postgres
+      PGPASSWORD: postgre
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+    networks:
+      - grid_network
+
+# ------------------------------------------------------------------------------
+# Networks & Volumes Definition
+# ------------------------------------------------------------------------------
+networks:
+  grid_network:
+    driver: bridge
+    name: veco_grid_network
+
+volumes:
+  postgres_data:
+    driver: local
+    name: veco_postgres_data
